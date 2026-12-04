@@ -7,11 +7,6 @@ interface Store {
 
     suspend fun realty(id: ULong): JsonObject?
 
-    suspend fun exists(
-        table: String,
-        id: ULong,
-    ): Boolean
-
     suspend fun tariff(date: String): JsonObject?
 
     suspend fun readings(
@@ -26,21 +21,19 @@ interface Store {
         offset: ULong,
     ): Pair<List<JsonObject>, ULong>
 
-    suspend fun binding(id: ULong): JsonObject?
-
-    suspend fun insert(
-        table: String,
-        rows: List<JsonObject>,
-    )
+    suspend fun payments(
+        id: ULong,
+        limit: ULong,
+        offset: ULong,
+    ): Pair<List<JsonObject>, ULong>
 }
 
-val tables =
+val csvTables =
     listOf(
         "dim_realty",
         "dim_gauges",
         "dim_tariffs",
         "dim_users",
         "fact_gauge_bindings",
-        "fact_meter_readings",
         "fact_invoice",
     )

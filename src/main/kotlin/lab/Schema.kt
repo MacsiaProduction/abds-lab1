@@ -17,17 +17,6 @@ val schemaColumns =
                 "updated_at",
             ),
         "fact_gauge_bindings" to listOf("gauge_id", "realty_id", "created_at", "sign", "version"),
-        "fact_meter_readings" to
-            listOf(
-                "realty_id",
-                "user_id",
-                "tariff_id",
-                "gauge_id",
-                "reading_date",
-                "day_kw",
-                "night_kw",
-                "created_at",
-            ),
         "fact_invoice" to
             listOf(
                 "realty_id",

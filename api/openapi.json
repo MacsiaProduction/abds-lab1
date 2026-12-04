@@ -2,11 +2,11 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ЭнергоСбыт — лабораторная №1",
-    "version": "1.0.0"
+    "version": "2.0.0"
   },
   "servers": [
     {
-      "url": "http://localhost:8080",
+      "url": "http://localhost:8081",
       "description": "Порт задаётся APP_PORT в .env.local"
     }
   ],
@@ -91,93 +91,6 @@
                 "example": {
                   "message": "Internal server error"
                 }
-              }
-            }
-          }
-        }
-      },
-      "patch": {
-        "summary": "Изменение ФИО и телефона",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 18446744073709551615
-            },
-            "example": 1
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Успешный ответ без тела"
-          },
-          "400": {
-            "description": "Некорректный запрос",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "message": "invalid \"fio\" field"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "message": "Not found"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "message": "Internal server error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Тело запроса больше 64 КиБ",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "message": "Request body too large"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PatchUser"
-              },
-              "example": {
-                "fio": "Новое имя",
-                "phone": "+79111111111"
               }
             }
           }
@@ -357,97 +270,6 @@
                 "example": {
                   "message": "Internal server error"
                 }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "summary": "Передача или корректировка показаний",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 18446744073709551615
-            },
-            "example": 1
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Успешный ответ без тела"
-          },
-          "400": {
-            "description": "Некорректный запрос",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "message": "invalid \"day_kw\" field"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "message": "Not found"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "message": "Internal server error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Тело запроса больше 64 КиБ",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "message": "Request body too large"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReadingInput"
-              },
-              "example": {
-                "user_id": 1,
-                "gauge_id": 1,
-                "tariff_id": 1,
-                "reading_date": "2026-10-01",
-                "day_kw": 1250,
-                "night_kw": 300
               }
             }
           }
@@ -634,9 +456,9 @@
         }
       }
     },
-    "/realty/{id}/gauges": {
-      "post": {
-        "summary": "Замена активного счётчика",
+    "/realty/{id}/payments": {
+      "get": {
+        "summary": "Платежи объекта",
         "parameters": [
           {
             "name": "id",
@@ -648,11 +470,86 @@
               "maximum": 18446744073709551615
             },
             "example": 1
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "default": 10
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615,
+              "default": 0
+            }
           }
         ],
         "responses": {
-          "201": {
-            "description": "Успешный ответ без тела"
+          "200": {
+            "description": "Успешный ответ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "payments",
+                    "count"
+                  ],
+                  "properties": {
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "price",
+                          "invoice_deadline",
+                          "created_at"
+                        ],
+                        "properties": {
+                          "price": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Сумма в копейках"
+                          },
+                          "invoice_deadline": {
+                            "type": "string",
+                            "format": "date"
+                          },
+                          "created_at": {
+                            "type": "string",
+                            "example": "2026-11-05 12:00:00"
+                          }
+                        }
+                      }
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                },
+                "example": {
+                  "payments": [
+                    {
+                      "price": 46500,
+                      "invoice_deadline": "2026-11-10",
+                      "created_at": "2026-11-05 12:00:00"
+                    }
+                  ],
+                  "count": 1
+                }
+              }
+            }
           },
           "400": {
             "description": "Некорректный запрос",
@@ -662,7 +559,7 @@
                   "$ref": "#/components/schemas/Error"
                 },
                 "example": {
-                  "message": "invalid \"gauge_id\" field"
+                  "message": "invalid \"limit\" parameter"
                 }
               }
             }
@@ -690,32 +587,6 @@
                 "example": {
                   "message": "Internal server error"
                 }
-              }
-            }
-          },
-          "413": {
-            "description": "Тело запроса больше 64 КиБ",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                },
-                "example": {
-                  "message": "Request body too large"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GaugeInput"
-              },
-              "example": {
-                "gauge_id": 2
               }
             }
           }

@@ -1,0 +1,246 @@
+{
+  "uid": "energosbyt-cluster",
+  "title": "ЭнергоСбыт — кластер и поток",
+  "schemaVersion": 41,
+  "refresh": "30s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Состояние ClickHouse и Keeper",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "refId": "A",
+          "expr": "up{job=~\"clickhouse|keeper\"}",
+          "legendFormat": "{{instance}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DOWN",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "UP",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "textMode": "value_and_name"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Отставание потребителей Kafka",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "refId": "A",
+          "expr": "sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~\"clickhouse_(gauges|payments)_shard[123]\"})",
+          "legendFormat": "{{consumergroup}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "Потребление по месяцам",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "rawSql": "SELECT formatDateTime(reading_date, '%Y-%m') AS month, sum(kwh) AS kwh\nFROM (\n    SELECT realty_id, reading_date,\n        counter - lag(counter, 1, 0) OVER (PARTITION BY realty_id, gauge_id ORDER BY reading_date) AS kwh\n    FROM (\n        SELECT realty_id, gauge_id, reading_date, toInt64(day_kw) + toInt64(night_kw) AS counter\n        FROM fact_meter_readings_dist FINAL\n    ))\nGROUP BY month ORDER BY month",
+          "queryType": "table",
+          "format": 1
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "Показания по шардам",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "rawSql": "SELECT concat('Шард ', toString(_shard_num)) AS shard, count() AS readings\nFROM cluster('energosbyt', energosbyt.fact_meter_readings) FINAL\nGROUP BY _shard_num ORDER BY _shard_num",
+          "queryType": "table",
+          "format": 1
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "Собираемость по месяцам счетов",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 18
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "rawSql": "SELECT formatDateTime(addMonths(i.deadline, -1), '%Y-%m') AS month,\n    sum(i.price) / 100 AS charged_rub, sum(p.paid) / 100 AS paid_rub\nFROM fact_invoice_dist AS i\nGLOBAL LEFT JOIN (\n    SELECT realty_id, invoice_deadline, sum(price) AS paid FROM fact_payments_dist GROUP BY realty_id, invoice_deadline\n) AS p ON i.realty_id = p.realty_id AND i.deadline = p.invoice_deadline\nGROUP BY month ORDER BY month",
+          "queryType": "table",
+          "format": 1
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyRUB"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "title": "Топ объектов за последний месяц",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 18
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "refId": "A",
+          "editorType": "sql",
+          "rawSql": "SELECT toString(realty_id) AS realty, sum(kwh) AS kwh\nFROM (\n    SELECT realty_id, reading_date,\n        counter - lag(counter, 1, 0) OVER (PARTITION BY realty_id, gauge_id ORDER BY reading_date) AS kwh\n    FROM (\n        SELECT realty_id, gauge_id, reading_date, toInt64(day_kw) + toInt64(night_kw) AS counter\n        FROM fact_meter_readings_dist FINAL\n    ))\nWHERE toStartOfMonth(reading_date) = (SELECT toStartOfMonth(max(reading_date)) FROM fact_meter_readings_dist)\nGROUP BY realty_id ORDER BY kwh DESC, realty_id LIMIT 10",
+          "queryType": "table",
+          "format": 1
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth"
+        },
+        "overrides": []
+      }
+    }
+  ]
+}
