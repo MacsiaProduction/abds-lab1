@@ -1,0 +1,21 @@
+<clickhouse>
+    <listen_host>0.0.0.0</listen_host>
+    <logger><level>warning</level><console>true</console></logger>
+    <keeper_server>
+        <tcp_port>9181</tcp_port>
+        <server_id from_env="KEEPER_ID"/>
+        <log_storage_path>/var/lib/clickhouse-keeper/log</log_storage_path>
+        <snapshot_storage_path>/var/lib/clickhouse-keeper/snapshots</snapshot_storage_path>
+        <raft_configuration>
+            <server><id>1</id><hostname>energosbyt_keeper1</hostname><port>9234</port></server>
+            <server><id>2</id><hostname>energosbyt_keeper2</hostname><port>9234</port></server>
+            <server><id>3</id><hostname>energosbyt_keeper3</hostname><port>9234</port></server>
+        </raft_configuration>
+    </keeper_server>
+    <prometheus>
+        <endpoint>/metrics</endpoint>
+        <port>9363</port>
+        <metrics>true</metrics>
+        <events>true</events>
+    </prometheus>
+</clickhouse>

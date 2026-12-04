@@ -29,6 +29,7 @@ dependencies {
     implementation(libs.coroutines)
     implementation(libs.logback)
     implementation(libs.slf4j)
+    implementation(libs.kafka.client)
     constraints {
         implementation(libs.annotations)
         implementation(libs.typesafe.config)

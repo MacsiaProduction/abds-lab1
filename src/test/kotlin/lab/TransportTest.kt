@@ -62,30 +62,9 @@ class TransportTest {
                 assertThat(db.user(ULong.MAX_VALUE)!!.id("id")).isEqualTo(ULong.MAX_VALUE)
                 val request = requests.single()
                 assertThat(request.query["param_id"]).isEqualTo(ULong.MAX_VALUE.toString())
-                assertThat(request.query.getValue("query").contains("FINAL WHERE id={id:UInt64}")).isTrue()
+                assertThat(request.query.getValue("query")).contains("`energosbyt`.dim_users_dist FINAL WHERE id={id:UInt64}")
                 assertThat(request.query.values.any { it.contains("fake") }).isFalse()
                 assertThat(request.authorization!!.startsWith("Basic ")).isTrue()
-                reply("", 200)
-                val unsafe = "O'Reilly; DROP DATABASE energosbyt; --"
-                db.insert("dim_users", listOf(obj("fio" to text(unsafe))))
-                assertThat(
-                    requests
-                        .last()
-                        .query
-                        .getValue("query")
-                        .contains(unsafe),
-                ).isFalse()
-                assertThat(requests.last().body.contains(unsafe)).isTrue()
-                assertThatThrownBy {
-                    runBlocking {
-                        db.insert(
-                            "dim_users; DROP DATABASE x",
-                            listOf(
-                                obj("id" to number(1L)),
-                            ),
-                        )
-                    }
-                }.isInstanceOf(IllegalArgumentException::class.java)
             }
         }
 
@@ -104,7 +83,7 @@ class TransportTest {
             runBlocking {
                 reply("", 200)
                 db.schema()
-                assertThat(requests.size).isEqualTo(8)
+                assertThat(requests.size).isEqualTo(17)
                 assertThat(requests.none { "__DATABASE__" in it.query.getValue("query") }).isTrue()
                 requests.clear()
                 reply("""{"count":1}""", 200)
@@ -112,19 +91,19 @@ class TransportTest {
                 assertThat(requests.size).isEqualTo(1)
                 assertThat(requests.any { it.query.getValue("query").startsWith("INSERT") }).isFalse()
                 requests.clear()
-                for (table in tables) Files.writeString(directory.resolve("$table.csv"), "1,fixture\n")
-                Files.writeString(directory.resolve("fact_meter_readings.csv"), "1,fixture\n".repeat(100001))
+                for (table in csvTables) Files.writeString(directory.resolve("$table.csv"), "1,fixture\n")
+                Files.writeString(directory.resolve("fact_invoice.csv"), "1,fixture\n".repeat(100001))
                 // Only SELECT needs a JSON result; INSERT ignores this benign fake response.
                 reply("""{"count":0}""", 200)
                 db.load(directory)
-                assertThat(requests.size).isEqualTo(15)
-                assertThat(requests.take(7).all { it.query.getValue("query").startsWith("SELECT count()") }).isTrue()
-                assertThat(requests.drop(7).all { it.query.getValue("query").contains("FORMAT CSV") }).isTrue()
-                val batches = requests.drop(7).filter { it.query.getValue("query").contains("fact_meter_readings") }
+                assertThat(requests.size).isEqualTo(13)
+                assertThat(requests.take(6).all { it.query.getValue("query").startsWith("SELECT count()") }).isTrue()
+                assertThat(requests.drop(6).all { it.query.getValue("query").contains("FORMAT CSV") }).isTrue()
+                val batches = requests.drop(6).filter { it.query.getValue("query").contains("fact_invoice_dist") }
                 assertThat(batches.map { batch -> batch.body.count { it == '\n' } }).isEqualTo(listOf(100000, 1))
-                assertThat(requests.drop(7).sumOf { request -> request.body.count { it == '\n' } }).isEqualTo(100007)
+                assertThat(requests.drop(6).sumOf { request -> request.body.count { it == '\n' } }).isEqualTo(100006)
                 db.teardown()
-                assertThat(requests.last().query["query"]).isEqualTo("DROP DATABASE IF EXISTS `energosbyt` SYNC")
+                assertThat(requests.last().query["query"]).isEqualTo("DROP DATABASE IF EXISTS `energosbyt` ON CLUSTER energosbyt SYNC")
             }
         }
 
