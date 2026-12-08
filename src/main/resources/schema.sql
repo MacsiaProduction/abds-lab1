@@ -56,7 +56,9 @@ CREATE TABLE IF NOT EXISTS __DATABASE__.fact_meter_readings ON CLUSTER energosby
     day_kw UInt32,
     night_kw UInt32,
     created_at DateTime
-) ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/fact_meter_readings', '{replica}', created_at) ORDER BY (realty_id, reading_date);
+) ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/fact_meter_readings', '{replica}', created_at)
+ORDER BY (realty_id, reading_date)
+SETTINGS min_parts_to_merge_at_once = 16, min_age_to_force_merge_seconds = 60;
 
 CREATE TABLE IF NOT EXISTS __DATABASE__.fact_invoice ON CLUSTER energosbyt (
     realty_id UInt64,

@@ -93,7 +93,6 @@ class TransportTest {
                 requests.clear()
                 for (table in csvTables) Files.writeString(directory.resolve("$table.csv"), "1,fixture\n")
                 Files.writeString(directory.resolve("fact_invoice.csv"), "1,fixture\n".repeat(100001))
-                // Only SELECT needs a JSON result; INSERT ignores this benign fake response.
                 reply("""{"count":0}""", 200)
                 db.load(directory)
                 assertThat(requests.size).isEqualTo(13)

@@ -107,6 +107,7 @@ def main():
     page = api(APP + "/realty/1/payments?limit=2&offset=0")
     assert page["count"] == 36 and len(page["payments"]) == 2
     assert page["payments"][0]["created_at"] > page["payments"][1]["created_at"]
+
     def healthy_targets():
         url = PROMETHEUS + "/api/v1/query?query=up%7Bjob%3D~%22clickhouse%7Ckeeper%22%7D"
         series = api(url)["data"]["result"]
@@ -146,6 +147,18 @@ def main():
     for panel, expected_rows in {"P3": 36, "P4": 3, "P5": 36, "P6": 10}.items():
         rows = frames[panel]["frames"][0]["data"]["values"][0]
         assert len(rows) == expected_rows, (panel, len(rows), expected_rows)
+
+    month = "2025-11"  # В этом месяце часть объектов получила новые счётчики.
+    kwh, charged, paid = map(int, ch(
+        "SELECT sum(day_kw + night_kw), sum(price), "
+        "sum(multiIf(realty_id % 10 = 0, 0, realty_id % 10 IN (8, 9), intDiv(price, 3) * 2, price)) "
+        "FROM fact_invoice_dist WHERE deadline = '2025-12-10'"
+    ).split())
+    months, totals = frames["P3"]["frames"][0]["data"]["values"]
+    assert dict(zip(months, totals))[month] == kwh
+    months, charges, payments = frames["P5"]["frames"][0]["data"]["values"]
+    index = months.index(month)
+    assert (round(charges[index] * 100), round(payments[index] * 100)) == (charged, paid)
     print("PASS three shards, replica convergence, API, zero lag and six dashboard panels", flush=True)
 
     event = {

@@ -157,7 +157,6 @@ class ClickHouse(
     }
 
     suspend fun load(directory: java.nio.file.Path) {
-        // Refuse even a partial previous load: reset explicitly before replaying CSV.
         for (name in csvTables) {
             check(select("SELECT count() AS count FROM ${table(name)}").single().id("count") == 0uL) {
                 "Nonempty database: run make teardown before setup/load"
@@ -169,7 +168,7 @@ class ClickHouse(
                 java.nio.file.Files.newBufferedReader(directory.resolve("$name.csv")).use { reader ->
                     val batch = StringBuilder()
                     var count = 0
-                    // Generated rows contain no embedded newlines; CSV escaping is still used for text.
+                    // В сгенерированных полях CSV нет переводов строк.
                     while (true) {
                         val line = reader.readLine() ?: break
                         batch.append(line).append('\n')

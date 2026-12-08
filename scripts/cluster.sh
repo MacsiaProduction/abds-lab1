@@ -2,7 +2,7 @@
 set -eu
 
 if [ "${1:?Missing action}" = volumes ]; then
-    # The images run as different unprivileged UIDs. Keep writes scoped to lab-owned directories.
+    # Сервисы пишут в эти каталоги под разными UID.
     mkdir -p data volume/kafka volume/prometheus volume/grafana
     chmod 1777 volume/kafka volume/prometheus volume/grafana
     exit 0
@@ -86,7 +86,7 @@ if [ "$1" = reset ]; then
             sleep 2
             continue
         fi
-        groups=$(kafka kafka-consumer-groups --bootstrap-server "$broker" --list)
+        groups=$(kafka kafka-consumer-groups --bootstrap-server "$broker" --list --state Empty)
         for group in $groups; do
             case "$group" in
                 clickhouse_gauges_shard[123]|clickhouse_payments_shard[123])
@@ -105,7 +105,7 @@ if [ "$1" = reset ]; then
             "SELECT count() FROM system.distributed_ddl_queue WHERE cluster = 'energosbyt' AND status != 'Finished'")
         if ! printf '%s\n' "$groups" | grep -Eq '^clickhouse_(gauges|payments)_shard[123]$' &&
             [ "$zk" = 0 ] && [ "$pending" = 0 ]; then
-            # The lab has its own Keeper. Retain the live DDL queue root and remove completed entries.
+            # Корень очереди нужен работающим узлам ClickHouse.
             entries=$(query energosbyt_ch1 --query \
                 "SELECT DISTINCT entry FROM system.distributed_ddl_queue WHERE cluster = 'energosbyt' AND status = 'Finished'")
             for entry in $entries; do
