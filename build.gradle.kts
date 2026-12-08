@@ -29,11 +29,15 @@ dependencies {
     implementation(libs.coroutines)
     implementation(libs.logback)
     implementation(libs.slf4j)
+    implementation(libs.kafka.client)
     constraints {
         implementation(libs.annotations)
         implementation(libs.typesafe.config)
         implementation(libs.okio)
         implementation(libs.okio.jvm)
+        runtimeOnly(libs.lz4)
+        runtimeOnly(libs.snappy)
+        runtimeOnly(libs.datetime)
         implementation(libs.kaml)
         implementation(libs.kaml.jvm)
         implementation(libs.snakeyaml) { version { strictly(libs.versions.snakeyaml.get()) } }

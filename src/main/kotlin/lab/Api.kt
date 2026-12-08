@@ -8,11 +8,9 @@ import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
-import io.ktor.utils.io.jvm.javaio.*
-import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
-import java.time.*
-import java.time.format.DateTimeFormatter
+import java.time.DateTimeException
+import java.time.LocalDate
 import java.util.concurrent.CancellationException
 
 private class ApiError(
@@ -25,32 +23,9 @@ private fun invalid(
     location: String = "field",
 ): Nothing = throw ApiError(HttpStatusCode.BadRequest, "invalid \"$field\" $location")
 
+private class EntityNotFound : RuntimeException()
+
 private fun missing(): Nothing = throw EntityNotFound()
-
-private val timestampFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-
-fun timestamp(instant: Instant): String = timestampFormat.format(instant.atOffset(ZoneOffset.UTC))
-
-fun parseTimestamp(value: String): Instant = LocalDateTime.parse(value, timestampFormat).toInstant(ZoneOffset.UTC)
-
-fun interface VersionClock {
-    suspend fun after(previous: String?): String
-}
-
-class WallClock(
-    private val clock: Clock = Clock.systemUTC(),
-) : VersionClock {
-    override suspend fun after(previous: String?): String =
-        withTimeoutOrNull(5000) {
-            val old = previous?.let(::parseTimestamp)?.epochSecond ?: Long.MIN_VALUE
-            var now = clock.instant()
-            while (now.epochSecond <= old) {
-                delay(20)
-                now = clock.instant()
-            }
-            timestamp(now)
-        } ?: error("Clock did not advance beyond stored version")
-}
 
 private fun date(
     raw: String?,
@@ -66,25 +41,6 @@ private fun date(
     return raw
 }
 
-private fun integer(
-    element: JsonElement?,
-    field: String,
-    maximum: ULong = ULong.MAX_VALUE,
-): ULong {
-    val primitive = element as? JsonPrimitive ?: invalid(field)
-    if (primitive.isString || !primitive.content.matches(Regex("[0-9]+"))) invalid(field)
-    return primitive.content.toULongOrNull()?.takeIf { it <= maximum } ?: invalid(field)
-}
-
-private fun string(
-    element: JsonElement?,
-    field: String,
-): String {
-    val primitive = element as? JsonPrimitive ?: invalid(field)
-    if (!primitive.isString || primitive.content.isBlank()) invalid(field)
-    return primitive.content
-}
-
 private fun ApplicationCall.id(): ULong =
     parameters["id"]?.toULongOrNull()
         ?: throw ApiError(HttpStatusCode.BadRequest, "invalid \"id\" parameter")
@@ -98,22 +54,7 @@ private fun ApplicationCall.pagination(
     return raw.toULongOrNull() ?: invalid(name, "parameter")
 }
 
-private suspend fun ApplicationCall.body(): JsonObject {
-    val bytes = withContext(Dispatchers.IO) { receiveChannel().toInputStream().use { it.readNBytes(65537) } }
-    if (bytes.size > 65536) throw ApiError(HttpStatusCode.PayloadTooLarge, "Request body too large")
-    return try {
-        json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject
-    } catch (
-        _: IllegalArgumentException,
-    ) {
-        throw ApiError(HttpStatusCode.BadRequest, "invalid JSON body")
-    }
-}
-
-fun Application.module(
-    store: Store,
-    clock: VersionClock = WallClock(),
-) {
+fun Application.module(store: Store) {
     install(ContentNegotiation) { json(lab.json) }
     install(StatusPages) {
         exception<EntityNotFound> { call, _ -> call.respond(HttpStatusCode.NotFound, obj("message" to text("Not found"))) }
@@ -125,7 +66,6 @@ fun Application.module(
             call.respond(HttpStatusCode.InternalServerError, obj("message" to text("Internal server error")))
         }
     }
-    val service = MeteringService(store, clock)
 
     suspend fun requireRealty(id: ULong) {
         if (store.realty(id) == null) missing()
@@ -135,16 +75,6 @@ fun Application.module(
         get("/users/{id}") {
             val row = store.user(call.id()) ?: missing()
             call.respond(row.project("id", "fio", "phone", "phone_prev"))
-        }
-        patch("/users/{id}") {
-            val id = call.id()
-            val body = call.body()
-            if (body.keys.any { it !in setOf("fio", "phone") }) invalid(body.keys.first { it !in setOf("fio", "phone") })
-            if (body.isEmpty()) invalid("fio")
-            val fio = if ("fio" in body) string(body["fio"], "fio") else null
-            val phone = if ("phone" in body) string(body["phone"], "phone") else null
-            service.updateUser(id, fio, phone)
-            call.respond(HttpStatusCode.NoContent)
         }
         get("/realty/{id}") {
             call.respond(
@@ -174,19 +104,6 @@ fun Application.module(
                 }
             call.respond(obj("readings" to JsonArray(rows), "count" to number(rows.size.toLong())))
         }
-        post("/realty/{id}/readings") {
-            val id = call.id()
-            val body = call.body()
-            val day = date((body["reading_date"] as? JsonPrimitive)?.takeIf { it.isString }?.content, "reading_date", "field")
-            if (LocalDate.parse(day).toEpochDay() !in 0L..65535L) invalid("reading_date")
-            val user = integer(body["user_id"], "user_id")
-            val gauge = integer(body["gauge_id"], "gauge_id")
-            val tariff = integer(body["tariff_id"], "tariff_id")
-            val dayKw = integer(body["day_kw"], "day_kw", UInt.MAX_VALUE.toULong())
-            val nightKw = integer(body["night_kw"], "night_kw", UInt.MAX_VALUE.toULong())
-            service.recordReading(id, user, gauge, tariff, day, dayKw, nightKw)
-            call.respond(HttpStatusCode.Created)
-        }
         get("/realty/{id}/invoices") {
             val id = call.id()
             val limit = call.pagination("limit", 10uL)
@@ -203,11 +120,18 @@ fun Application.module(
                 ),
             )
         }
-        post("/realty/{id}/gauges") {
+        get("/realty/{id}/payments") {
             val id = call.id()
-            val gauge = integer(call.body()["gauge_id"], "gauge_id")
-            service.installGauge(id, gauge)
-            call.respond(HttpStatusCode.Created)
+            val limit = call.pagination("limit", 10uL)
+            val offset = call.pagination("offset", 0uL)
+            requireRealty(id)
+            val (rows, count) = store.payments(id, limit, offset)
+            call.respond(
+                obj(
+                    "payments" to JsonArray(rows.map { it.project("price", "invoice_deadline", "created_at") }),
+                    "count" to number(count),
+                ),
+            )
         }
     }
 }

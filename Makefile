@@ -1,36 +1,48 @@
-.PHONY: run rund services stop clean
+.PHONY: run rund services stop clean schema kafka-schema gen load setup teardown streamer-start streamer-stop
 .DEFAULT_GOAL = run
 
-# Runs all services in detached mode.
 run:
-	docker compose --env-file .env.local up -d --build
+	sh scripts/cluster.sh volumes
+	docker compose up -d --build --wait --wait-timeout 180
 
-# Runs all services without detached mode (for debugging).
 rund:
-	docker compose --env-file .env.local up --build
+	sh scripts/cluster.sh volumes
+	docker compose up --build
 
-# Shows all service statuses.
 services:
 	docker compose ps
 
-# Stops all running services.
 stop:
 	docker compose down
 
-# Cleans up all resources including volumes.
 clean:
 	docker compose down -v
 
-.PHONY: gen load setup teardown
+schema:
+	docker compose run --rm --no-deps app schema
+
+kafka-schema:
+	sh scripts/cluster.sh kafka-schema
 
 gen:
-	docker compose --env-file .env.local run --build --rm --no-deps app gen
+	docker compose run --rm --no-deps app gen
 
 load:
-	docker compose --env-file .env.local run --rm --no-deps app load
+	docker compose run --rm --no-deps app load
 
 setup:
-	docker compose --env-file .env.local run --rm --no-deps app setup
+	$(MAKE) schema
+	$(MAKE) kafka-schema
+	$(MAKE) gen
+	$(MAKE) load
 
-teardown:
-	docker compose --env-file .env.local run --rm --no-deps app teardown
+streamer-start:
+	docker compose up -d --no-deps streamer
+
+streamer-stop:
+	docker compose --profile stream stop -t 10 streamer
+
+teardown: streamer-stop
+	sh scripts/cluster.sh stop-consumers
+	docker compose run --rm --no-deps app teardown
+	sh scripts/cluster.sh reset

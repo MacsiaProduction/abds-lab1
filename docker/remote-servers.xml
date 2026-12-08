@@ -1,0 +1,41 @@
+<clickhouse>
+    <macros>
+        <shard from_env="CH_SHARD"/>
+        <replica from_env="CH_REPLICA"/>
+    </macros>
+    <prometheus>
+        <endpoint>/metrics</endpoint>
+        <port>9363</port>
+        <metrics>true</metrics>
+        <events>true</events>
+        <asynchronous_metrics>true</asynchronous_metrics>
+    </prometheus>
+    <max_server_memory_usage>600000000</max_server_memory_usage>
+    <background_schedule_pool_size>32</background_schedule_pool_size>
+    <background_fetches_pool_size>8</background_fetches_pool_size>
+    <kafka><consumer><auto_offset_reset>smallest</auto_offset_reset></consumer></kafka>
+    <zookeeper>
+        <node><host>energosbyt_keeper1</host><port>9181</port></node>
+        <node><host>energosbyt_keeper2</host><port>9181</port></node>
+        <node><host>energosbyt_keeper3</host><port>9181</port></node>
+    </zookeeper>
+    <remote_servers>
+        <energosbyt>
+            <shard>
+                <internal_replication>true</internal_replication>
+                <replica><host>energosbyt_ch1</host><port>9000</port></replica>
+                <replica><host>energosbyt_ch2</host><port>9000</port></replica>
+            </shard>
+            <shard>
+                <internal_replication>true</internal_replication>
+                <replica><host>energosbyt_ch3</host><port>9000</port></replica>
+                <replica><host>energosbyt_ch4</host><port>9000</port></replica>
+            </shard>
+            <shard>
+                <internal_replication>true</internal_replication>
+                <replica><host>energosbyt_ch5</host><port>9000</port></replica>
+                <replica><host>energosbyt_ch6</host><port>9000</port></replica>
+            </shard>
+        </energosbyt>
+    </remote_servers>
+</clickhouse>
