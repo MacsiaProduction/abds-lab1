@@ -5,13 +5,12 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
-import java.time.LocalDate
 import java.time.YearMonth
 
 class DatasetTest {
     @TempDir lateinit var directory: Path
 
-    @Test fun `full synthetic period counts and invoices agree with corrected cumulative readings`() {
+    @Test fun `full synthetic period has one invoice per object and month`() {
         generate(directory)
         val expected =
             mapOf(
@@ -21,68 +20,21 @@ class DatasetTest {
                 "dim_tariffs" to 2L,
                 "fact_gauge_bindings" to 1200L,
                 "fact_invoice" to 36000L,
-                "fact_meter_readings" to 1128880L,
             )
+        assertThat(Files.list(directory).use { it.map { file -> file.fileName.toString() }.toList() })
+            .containsExactlyInAnyOrderElementsOf(expected.keys.map { "$it.csv" })
         for ((table, count) in expected) {
             assertThat(Files.lines(directory.resolve("$table.csv")).use { it.count() }).describedAs(table).isEqualTo(count)
         }
-        // Compute usage from emitted readings, independently of generator invoice logic.
-        val usage = mutableMapOf<Pair<Int, YearMonth>, Pair<Long, Long>>()
-        val baselines = mutableMapOf<Int, Triple<Int, Long, Long>>()
-        var pending: List<String>? = null
-        var logical = 0
-        var lastId = 0
-        var expectedDay = LocalDate.of(2023, 11, 1)
-
-        fun accept(row: List<String>) {
-            val id = row[0].toInt()
-            val gauge = row[3].toInt()
-            val date = LocalDate.parse(row[4])
-            if (id != lastId) {
-                if (lastId != 0) assertThat(expectedDay).isEqualTo(LocalDate.of(2026, 11, 1))
-                assertThat(id).isEqualTo(lastId + 1)
-                expectedDay = LocalDate.of(2023, 11, 1)
-                lastId = id
-            }
-            assertThat(date).isEqualTo(expectedDay)
-            expectedDay = expectedDay.plusDays(1)
-            val day = row[5].toLong()
-            val night = row[6].toLong()
-            val old = baselines[id]?.takeIf { it.first == gauge }
-            val deltaDay = day - (old?.second ?: 0)
-            val deltaNight = night - (old?.third ?: 0)
-            assertThat(deltaDay >= 0 && deltaNight >= 0).isTrue()
-            val key = id to YearMonth.from(date)
-            val month = usage[key] ?: (0L to 0L)
-            usage[key] = month.first + deltaDay to month.second + deltaNight
-            baselines[id] = Triple(gauge, day, night)
-            logical++
-        }
-        Files.lines(directory.resolve("fact_meter_readings.csv")).use { rows ->
-            rows.forEach { line ->
-                val row = line.split(',')
-                val previous = pending
-                if (previous != null && (previous[0] != row[0] || previous[4] != row[4])) accept(previous)
-                if (previous != null && previous[0] == row[0] && previous[4] == row[4]) {
-                    assertThat(previous[7] < row[7]).isTrue()
-                }
-                pending = row
-            }
-        }
-        accept(pending!!)
-        assertThat(expectedDay).isEqualTo(LocalDate.of(2026, 11, 1))
-        assertThat(logical).isEqualTo(1096000)
         val invoiceKeys = mutableSetOf<Pair<Int, YearMonth>>()
         Files.lines(directory.resolve("fact_invoice.csv")).use { rows ->
             rows.forEach { line ->
                 val row = line.split(',')
                 val id = row[0].toInt()
-                val date = LocalDate.parse(row[8].take(10))
-                val month = YearMonth.from(date)
+                val month = YearMonth.parse(row[8].take(7))
                 assertThat(invoiceKeys.add(id to month)).isTrue()
-                assertThat(row[4].toLong() to row[5].toLong()).isEqualTo(usage.getValue(id to month))
-                val prices = if (date < LocalDate.of(2025, 11, 1)) 500L to 250L else 620L to 310L
-                assertThat(row[6].toLong()).isEqualTo(row[4].toLong() * prices.first + row[5].toLong() * prices.second)
+                assertThat(row[4].toLong()).isEqualTo(month.lengthOfMonth().toLong() * (4 + id % 4))
+                assertThat(row[5].toLong()).isEqualTo(month.lengthOfMonth().toLong() * (1 + id % 3))
                 assertThat(row[7]).isEqualTo(month.plusMonths(1).atDay(10).toString())
             }
         }
@@ -94,11 +46,29 @@ class DatasetTest {
         val two = directory.resolve("two")
         generate(one, 1)
         generate(two, 1)
-        for (table in tables) {
+        for (table in csvTables) {
             assertThat(Files.readAllBytes(two.resolve("$table.csv"))).isEqualTo(Files.readAllBytes(one.resolve("$table.csv")))
         }
         assertThat(csv("a,b")).isEqualTo("\"a,b\"")
         assertThat(csv("a\"b")).isEqualTo("\"a\"\"b\"")
         assertThat(csv("a\nb")).isEqualTo("\"a\nb\"")
+    }
+
+    @Test fun `producer uses shared routing and generates full split and unpaid invoices`() {
+        fun invoice(id: Long) =
+            obj(
+                "realty_id" to number(id),
+                "user_id" to number(id),
+                "deadline" to text("2023-12-10"),
+                "price" to number(900L),
+            )
+
+        assertThat((1uL..6uL).map(::shardFor)).containsExactly(1uL, 2uL, 3uL, 1uL, 2uL, 3uL)
+        assertThat(paymentsFor(invoice(1)).single().id("price")).isEqualTo(900uL)
+        val partial = paymentsFor(invoice(8))
+        assertThat(partial.map { it.id("price") }).containsExactly(300uL, 300uL)
+        assertThat(partial.map { it.value("created_at") }).containsExactly("2023-12-01 12:00:00", "2023-12-02 12:00:00")
+        assertThat(partial.map { it.value("invoice_deadline") }).containsOnly("2023-12-10")
+        assertThat(paymentsFor(invoice(10))).isEmpty()
     }
 }

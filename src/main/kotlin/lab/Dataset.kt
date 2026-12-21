@@ -6,6 +6,9 @@ import java.nio.file.Path
 import java.time.LocalDate
 import java.time.YearMonth
 
+internal val firstMonth = YearMonth.of(2023, 11)
+internal const val MONTHS = 36
+
 fun csv(value: Any): String {
     val s = value.toString()
     return if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
@@ -21,9 +24,8 @@ fun generate(
 ) {
     require(properties in 1..1000)
     Files.createDirectories(directory)
-    val writers = tables.associateWith { Files.newBufferedWriter(directory.resolve("$it.csv")) }
-    val start = LocalDate.of(2023, 11, 1)
-    val end = LocalDate.of(2026, 10, 31)
+    val writers = csvTables.associateWith { Files.newBufferedWriter(directory.resolve("$it.csv")) }
+    val start = firstMonth.atDay(1)
     val change = LocalDate.of(2025, 11, 1)
     val initial = "2023-10-31 00:00:00"
     try {
@@ -53,46 +55,8 @@ fun generate(
             }
             val dayUsage = 4 + id % 4
             val nightUsage = 1 + id % 3
-            var dayCounter = 0
-            var nightCounter = 0
-            var day = start
-            var index = 0
-            while (!day.isAfter(end)) {
-                if (day == change && id <= properties / 10) {
-                    dayCounter = 0
-                    nightCounter = 0
-                }
-                dayCounter += dayUsage
-                nightCounter += nightUsage
-                val gauge = if (day >= change && id <= properties / 10) 1000 + id else id
-                val correction = (index * 1000 + id - 1) % 100 < 3
-                writers.getValue("fact_meter_readings").row(
-                    id,
-                    id,
-                    1,
-                    gauge,
-                    day,
-                    if (correction) dayCounter - 1 else dayCounter,
-                    if (correction) nightCounter - 1 else nightCounter,
-                    "$day 12:00:00",
-                )
-                if (correction) {
-                    writers.getValue("fact_meter_readings").row(
-                        id,
-                        id,
-                        1,
-                        gauge,
-                        day,
-                        dayCounter,
-                        nightCounter,
-                        "$day 12:00:01",
-                    )
-                }
-                day = day.plusDays(1)
-                index++
-            }
             var month = YearMonth.from(start)
-            repeat(36) {
+            repeat(MONTHS) {
                 val gauge = if (month.atDay(1) >= change && id <= properties / 10) 1000 + id else id
                 val dayKw = month.lengthOfMonth().toLong() * dayUsage
                 val nightKw = month.lengthOfMonth().toLong() * nightUsage

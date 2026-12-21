@@ -1,0 +1,23 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: clickhouse
+    static_configs:
+      - targets:
+          - energosbyt_ch1:9363
+          - energosbyt_ch2:9363
+          - energosbyt_ch3:9363
+          - energosbyt_ch4:9363
+          - energosbyt_ch5:9363
+          - energosbyt_ch6:9363
+  - job_name: keeper
+    static_configs:
+      - targets:
+          - energosbyt_keeper1:9363
+          - energosbyt_keeper2:9363
+          - energosbyt_keeper3:9363
+  - job_name: kafka
+    static_configs:
+      - targets:
+          - energosbyt_kafka_exporter:9308
