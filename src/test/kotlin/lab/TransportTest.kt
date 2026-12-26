@@ -83,8 +83,15 @@ class TransportTest {
             runBlocking {
                 reply("", 200)
                 db.schema()
-                assertThat(requests.size).isEqualTo(17)
-                assertThat(requests.none { "__DATABASE__" in it.query.getValue("query") }).isTrue()
+                val ddl = requests.map { it.query.getValue("query").trim() }
+                assertThat(ddl.first()).isEqualTo("CREATE DATABASE IF NOT EXISTS `energosbyt` ON CLUSTER energosbyt")
+                val tables = csvTables + listOf("fact_meter_readings", "fact_payments", "mart_billing", "bad_payments")
+                assertThat(ddl.last()).startsWith("CREATE OR REPLACE VIEW `energosbyt`.billing_checks ON CLUSTER energosbyt")
+                val created = ddl.drop(1).dropLast(1).map { it.substringBefore(" ON CLUSTER") }
+                assertThat(created).containsExactlyInAnyOrderElementsOf(
+                    tables.flatMap { listOf(it, "${it}_dist") }.map { "CREATE TABLE IF NOT EXISTS `energosbyt`.$it" },
+                )
+                assertThat(ddl.none { "__DATABASE__" in it }).isTrue()
                 requests.clear()
                 reply("""{"count":1}""", 200)
                 assertThatThrownBy { runBlocking { db.load(directory) } }.isInstanceOf(IllegalStateException::class.java)
