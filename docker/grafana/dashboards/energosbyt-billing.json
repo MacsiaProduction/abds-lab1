@@ -1,0 +1,216 @@
+{
+  "uid": "energosbyt-billing",
+  "title": "ЭнергоСбыт — сверка платежей",
+  "schemaVersion": 41,
+  "refresh": "30s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "timezone": "Europe/Moscow",
+  "links": [
+    {
+      "title": "Кластер и поток",
+      "type": "link",
+      "url": "/d/energosbyt-cluster",
+      "targetBlank": true
+    },
+    {
+      "title": "Открыть DAG в Airflow",
+      "type": "link",
+      "url": "http://localhost:8082/dags/energosbyt_billing",
+      "targetBlank": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "billing_month",
+        "label": "Месяц счёта",
+        "type": "query",
+        "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+        "refresh": 1,
+        "query": "SELECT DISTINCT toString(m) AS month FROM (\n    SELECT toStartOfMonth(addMonths(deadline, -1)) AS m FROM fact_invoice_dist\n    UNION ALL SELECT toStartOfMonth(addMonths(invoice_deadline, -1)) FROM fact_payments_dist\n    UNION ALL SELECT toStartOfMonth(addMonths(invoice_deadline, -1)) FROM bad_payments_dist\n    UNION ALL SELECT billing_month FROM mart_billing_dist\n) ORDER BY month",
+        "definition": "SELECT DISTINCT toString(m) AS month FROM (\n    SELECT toStartOfMonth(addMonths(deadline, -1)) AS m FROM fact_invoice_dist\n    UNION ALL SELECT toStartOfMonth(addMonths(invoice_deadline, -1)) FROM fact_payments_dist\n    UNION ALL SELECT toStartOfMonth(addMonths(invoice_deadline, -1)) FROM bad_payments_dist\n    UNION ALL SELECT billing_month FROM mart_billing_dist\n) ORDER BY month",
+        "current": {"text": "2023-11-01", "value": "2023-11-01"},
+        "multi": false,
+        "includeAll": false,
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Сверка за ${billing_month} · по текущим данным",
+      "description": "Месяц определяется по сроку счёта. Каждый объект с расхождением учтён один раз. Проверьте завершение DAG в Airflow и отставание Kafka.",
+      "type": "table",
+      "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+      "gridPos": {"x": 0, "y": 0, "w": 18, "h": 4},
+      "targets": [
+        {
+          "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+          "refId": "A",
+          "editorType": "sql",
+          "rawSql": "SELECT CASE WHEN count(*) = 0 THEN 'Нет данных'\n            WHEN sum(invoices) = 0 AND sum(copies) > 0 THEN 'Витрина без счетов'\n            WHEN sum(invoices) > 0 AND sum(copies) = 0 THEN 'Нет витрины'\n            WHEN sum(mart_error) > 0 THEN 'Есть расхождения'\n            WHEN sum(quarantine_error) > 0 THEN 'Проверить карантин'\n            WHEN sum(in_q) > 0 THEN 'Есть сироты'\n            ELSE 'Суммы сходятся' END AS \"Сверка\",\n    sum(invoices) AS \"Счета\", sum(copies) AS \"Витрина\",\n    sum(mismatch) AS \"Расхождения\", sum(orphans) AS \"Сироты\", sum(in_q) AS \"В карантине\"\nFROM billing_checks WHERE billing_month = toDate(${billing_month:singlequote})",
+          "queryType": "table",
+          "format": 1
+        }
+      ],
+      "options": {"showHeader": true, "cellHeight": "sm"},
+      "fieldConfig": {
+        "defaults": {"custom": {"minWidth": 68}},
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "Сверка"},
+            "properties": [
+              {"id": "custom.width", "value": 174},
+              {
+                "id": "custom.cellOptions",
+                "value": {"type": "color-background", "mode": "basic"}
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Суммы сходятся": {"text": "Суммы сходятся", "color": "green"},
+                      "Есть расхождения": {"text": "Есть расхождения", "color": "red"},
+                      "Витрина без счетов": {"text": "Витрина без счетов", "color": "red"},
+                      "Есть сироты": {"text": "Есть сироты", "color": "orange"},
+                      "Проверить карантин": {"text": "Проверить карантин", "color": "orange"},
+                      "Нет витрины": {"text": "Нет витрины", "color": "blue"},
+                      "Нет данных": {"text": "Нет данных", "color": "blue"}
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {"matcher": {"id": "byName", "options": "Расхождения"}, "properties": [{"id": "custom.width", "value": 120}]},
+          {"matcher": {"id": "byName", "options": "В карантине"}, "properties": [{"id": "custom.width", "value": 110}]}
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "title": "Kafka · группы",
+      "description": "Данные не старше 30 с на конец интервала Grafana. Для каждой из трёх групп нужен свежий неотрицательный лаг. Если данных нет, проверьте экспортер и сбор метрик.",
+      "type": "stat",
+      "gridPos": {"x": 18, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "prometheus", "uid": "prom"},
+      "targets": [
+        {
+          "datasource": {"type": "prometheus", "uid": "prom"},
+          "refId": "A",
+          "expr": "(\n  (count(count by (consumergroup) (\n    (kafka_consumergroup_lag{job=\"kafka\",consumergroup=~\"clickhouse_payments_shard[123]\"} >= 0)\n    and (time() - timestamp(kafka_consumergroup_lag{job=\"kafka\"}) <= 30)\n  )) or vector(0))\n  and on() ((up{job=\"kafka\"} == 1) and (time() - timestamp(up{job=\"kafka\"}) <= 30))\n) or vector(-1)",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "options": {"textMode": "value", "graphMode": "none", "colorMode": "value"},
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {"text": "Нет данных экспортера", "color": "red"},
+                "0": {"text": "0/3", "color": "red"},
+                "1": {"text": "1/3", "color": "orange"},
+                "2": {"text": "2/3", "color": "orange"},
+                "3": {"text": "3/3", "color": "green"}
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "Расхождения по объектам · первые 50 · суммы в копейках",
+      "description": "Сначала ошибки витрины. Δ — витрина минус факт. Для долга проверяем формулу. В карантине сравниваем объект, срок, плательщика, сумму, время и число повторов.",
+      "type": "table",
+      "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+      "gridPos": {"x": 0, "y": 4, "w": 24, "h": 8},
+      "targets": [
+        {
+          "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+          "refId": "A",
+          "editorType": "sql",
+          "rawSql": "SELECT toString(realty_id) AS \"Объект\",\n    CASE WHEN mart_error AND quarantine_error THEN 'Оба'\n         WHEN mart_error THEN 'Витрина' ELSE 'Карантин' END AS \"Где\",\n    invoices AS \"Счета\", copies AS \"Строки\", d_charge AS \"Δ начислений\",\n    d_paid AS \"Δ оплат\", d_debt AS \"Δ долга\", missing_addr AS \"Без адреса\",\n    orphans AS \"Сироты\", in_q AS \"Карантин\"\nFROM billing_checks WHERE billing_month = toDate(${billing_month:singlequote}) AND mismatch\nORDER BY mart_error DESC, realty_id LIMIT 50",
+          "queryType": "table",
+          "format": 1
+        }
+      ],
+      "options": {"showHeader": true, "cellHeight": "sm"},
+      "fieldConfig": {
+        "defaults": {"custom": {"minWidth": 72}},
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "Δ начислений"}, "properties": [{"id": "custom.width", "value": 122}]},
+          {"matcher": {"id": "byName", "options": "Без адреса"}, "properties": [{"id": "custom.width", "value": 100}]}
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "title": "Карантин за ${billing_month} · последние 50 платежей",
+      "description": "Сверьте платёж с фактом по объекту, плательщику и сроку. Время московское.",
+      "type": "table",
+      "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+      "gridPos": {"x": 0, "y": 12, "w": 14, "h": 9},
+      "targets": [
+        {
+          "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
+          "refId": "A",
+          "editorType": "sql",
+          "rawSql": "SELECT toString(realty_id) AS \"Объект\", toString(user_id) AS \"Плательщик\",\n    invoice_deadline AS \"Срок\", price AS \"Копейки\", created_at AS \"Платёж\", quarantined_at AS \"В карантине с\"\nFROM bad_payments_dist WHERE toStartOfMonth(addMonths(invoice_deadline, -1)) = toDate(${billing_month:singlequote})\nORDER BY quarantined_at DESC, created_at DESC, realty_id LIMIT 50",
+          "queryType": "table",
+          "format": 1
+        }
+      ],
+      "options": {"showHeader": true, "cellHeight": "sm"},
+      "fieldConfig": {
+        "defaults": {"custom": {"minWidth": 80, "wrapText": true}},
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "Плательщик"}, "properties": [{"id": "custom.width", "value": 108}]},
+          {"matcher": {"id": "byRegexp", "options": "^(Срок|Платёж|В карантине с)$"}, "properties": [{"id": "custom.minWidth", "value": 110}]}
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Kafka · отставание платежей, сообщений",
+      "description": "История трёх групп за интервал Grafana. Нулевое отставание не гарантирует полноту месяца. Проверьте свежесть групп вверху.",
+      "gridPos": {"x": 14, "y": 12, "w": 10, "h": 9},
+      "datasource": {"type": "prometheus", "uid": "prom"},
+      "targets": [
+        {
+          "datasource": {"type": "prometheus", "uid": "prom"},
+          "refId": "A",
+          "expr": "sum by (consumergroup) (last_over_time(kafka_consumergroup_lag{job=\"kafka\",consumergroup=~\"clickhouse_payments_shard[123]\"}[30s]) >= 0)",
+          "legendFormat": "{{consumergroup}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    }
+  ]
+}
