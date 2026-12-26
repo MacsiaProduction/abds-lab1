@@ -130,17 +130,17 @@
     },
     {
       "id": 2,
-      "title": "Расхождения по объектам · первые 50 · суммы в копейках",
-      "description": "Сначала ошибки витрины. Δ — витрина минус факт. Для долга проверяем формулу. В карантине сравниваем объект, срок, плательщика, сумму, время и число повторов.",
+      "title": "Расхождения по объектам · первые 50 · разница в копейках",
+      "description": "Сначала ошибки витрины. Для начислений и оплат минус означает, что сумма в витрине ниже фактической. Долг сверяем с начислениями за вычетом оплат. В карантине сравниваем реквизиты платежей и число повторов.",
       "type": "table",
       "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
-      "gridPos": {"x": 0, "y": 4, "w": 24, "h": 8},
+      "gridPos": {"x": 0, "y": 4, "w": 24, "h": 6},
       "targets": [
         {
           "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
           "refId": "A",
           "editorType": "sql",
-          "rawSql": "SELECT toString(realty_id) AS \"Объект\",\n    CASE WHEN mart_error AND quarantine_error THEN 'Оба'\n         WHEN mart_error THEN 'Витрина' ELSE 'Карантин' END AS \"Где\",\n    invoices AS \"Счета\", copies AS \"Строки\", d_charge AS \"Δ начислений\",\n    d_paid AS \"Δ оплат\", d_debt AS \"Δ долга\", missing_addr AS \"Без адреса\",\n    orphans AS \"Сироты\", in_q AS \"Карантин\"\nFROM billing_checks WHERE billing_month = toDate(${billing_month:singlequote}) AND mismatch\nORDER BY mart_error DESC, realty_id LIMIT 50",
+          "rawSql": "SELECT toString(realty_id) AS \"Объект\",\n    CASE WHEN mart_error AND quarantine_error THEN 'Оба'\n         WHEN mart_error THEN 'Витрина' ELSE 'Карантин' END AS \"Где\",\n    invoices AS \"Счета\", copies AS \"Строки\", d_charge AS \"Начисления\",\n    d_paid AS \"Оплаты\", d_debt AS \"Долг\", missing_addr AS \"Без адреса\",\n    orphans AS \"Сироты\", in_q AS \"Карантин\"\nFROM billing_checks WHERE billing_month = toDate(${billing_month:singlequote}) AND mismatch\nORDER BY mart_error DESC, realty_id LIMIT 50",
           "queryType": "table",
           "format": 1
         }
@@ -149,7 +149,16 @@
       "fieldConfig": {
         "defaults": {"custom": {"minWidth": 72}},
         "overrides": [
-          {"matcher": {"id": "byName", "options": "Δ начислений"}, "properties": [{"id": "custom.width", "value": 122}]},
+          {
+            "matcher": {"id": "byRegexp", "options": "^(Начисления|Оплаты|Долг)$"},
+            "properties": [
+              {"id": "custom.cellOptions", "value": {"type": "color-text"}},
+              {"id": "thresholds", "value": {"mode": "absolute", "steps": [
+                {"value": null, "color": "red"}, {"value": 0, "color": "text"}, {"value": 1, "color": "red"}
+              ]}}
+            ]
+          },
+          {"matcher": {"id": "byName", "options": "Начисления"}, "properties": [{"id": "custom.width", "value": 108}]},
           {"matcher": {"id": "byName", "options": "Без адреса"}, "properties": [{"id": "custom.width", "value": 100}]}
         ]
       }
@@ -160,13 +169,13 @@
       "description": "Сверьте платёж с фактом по объекту, плательщику и сроку. Время московское.",
       "type": "table",
       "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
-      "gridPos": {"x": 0, "y": 12, "w": 14, "h": 9},
+      "gridPos": {"x": 0, "y": 10, "w": 14, "h": 8},
       "targets": [
         {
           "datasource": {"type": "grafana-clickhouse-datasource", "uid": "clickhouse"},
           "refId": "A",
           "editorType": "sql",
-          "rawSql": "SELECT toString(realty_id) AS \"Объект\", toString(user_id) AS \"Плательщик\",\n    invoice_deadline AS \"Срок\", price AS \"Копейки\", created_at AS \"Платёж\", quarantined_at AS \"В карантине с\"\nFROM bad_payments_dist WHERE toStartOfMonth(addMonths(invoice_deadline, -1)) = toDate(${billing_month:singlequote})\nORDER BY quarantined_at DESC, created_at DESC, realty_id LIMIT 50",
+          "rawSql": "SELECT toString(realty_id) AS \"Объект\", toString(user_id) AS \"Плательщик\",\n    invoice_deadline AS \"Срок\", price AS \"Сумма, коп.\", created_at AS \"Платёж\", quarantined_at AS \"В карантине с\"\nFROM bad_payments_dist WHERE toStartOfMonth(addMonths(invoice_deadline, -1)) = toDate(${billing_month:singlequote})\nORDER BY quarantined_at DESC, created_at DESC, realty_id LIMIT 50",
           "queryType": "table",
           "format": 1
         }
@@ -175,7 +184,9 @@
       "fieldConfig": {
         "defaults": {"custom": {"minWidth": 80, "wrapText": true}},
         "overrides": [
-          {"matcher": {"id": "byName", "options": "Плательщик"}, "properties": [{"id": "custom.width", "value": 108}]},
+          {"matcher": {"id": "byName", "options": "Срок"}, "properties": [{"id": "unit", "value": "time:DD.MM.YYYY"}]},
+          {"matcher": {"id": "byRegexp", "options": "^(Платёж|В карантине с)$"}, "properties": [{"id": "unit", "value": "time:DD.MM.YYYY HH:mm:ss"}]},
+          {"matcher": {"id": "byRegexp", "options": "^(Плательщик|Сумма, коп[.])$"}, "properties": [{"id": "custom.width", "value": 108}]},
           {"matcher": {"id": "byRegexp", "options": "^(Срок|Платёж|В карантине с)$"}, "properties": [{"id": "custom.minWidth", "value": 110}]}
         ]
       }
@@ -183,9 +194,12 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Kafka · отставание платежей, сообщений",
+      "transformations": [
+        {"id": "renameByRegex", "options": {"regex": "^clickhouse_payments_shard([123])$", "renamePattern": "Шард $1"}}
+      ],
+      "title": "Kafka · лаг платежей, сообщений",
       "description": "История трёх групп за интервал Grafana. Нулевое отставание не гарантирует полноту месяца. Проверьте свежесть групп вверху.",
-      "gridPos": {"x": 14, "y": 12, "w": 10, "h": 9},
+      "gridPos": {"x": 14, "y": 10, "w": 10, "h": 8},
       "datasource": {"type": "prometheus", "uid": "prom"},
       "targets": [
         {
