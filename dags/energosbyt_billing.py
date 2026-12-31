@@ -84,10 +84,10 @@ def rebuild(db, table, month, insert):
 
 
 def check_totals(month, row):
-    count, objects, charged, paid, invalid, bills, expected_charge, expected_paid = row
-    if count != bills or objects != bills or invalid or charged != expected_charge:
+    count, objects, charged, paid, invalid, expected_objects, expected_charge, expected_paid = row
+    if count != objects or objects != expected_objects or invalid or charged != expected_charge:
         raise AirflowException(
-            f"{month}: rows={count}, objects={objects}, bills={bills}, invalid={invalid}, "
+            f"{month}: rows={count}, objects={objects}, expected_objects={expected_objects}, invalid={invalid}, "
             f"charged={charged}, expected={expected_charge}"
         )
     if paid != expected_paid:

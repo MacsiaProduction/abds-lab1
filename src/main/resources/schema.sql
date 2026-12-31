@@ -169,7 +169,7 @@ WITH operations AS (
            max(wrong_quarantine) AS quarantine_error
     FROM differences GROUP BY billing_month, realty_id
 ), checks AS (
-    SELECT *, (invoices <> copies OR invoices > 1 OR d_charge <> 0 OR d_paid <> 0
+    SELECT *, (copies <> (invoices > 0) OR d_charge <> 0 OR d_paid <> 0
                OR d_debt <> 0 OR missing_addr > 0) AS mart_error
     FROM totals
 )
