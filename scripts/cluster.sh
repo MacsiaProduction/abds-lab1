@@ -3,8 +3,8 @@ set -eu
 
 if [ "${1:?Missing action}" = volumes ]; then
     # Сервисы пишут в эти каталоги под разными UID.
-    mkdir -p data volume/kafka volume/prometheus volume/grafana
-    chmod 1777 volume/kafka volume/prometheus volume/grafana
+    mkdir -p data volume/kafka volume/prometheus volume/grafana volume/airflow-logs
+    chmod 1777 volume/kafka volume/prometheus volume/grafana volume/airflow-logs
     exit 0
 fi
 
